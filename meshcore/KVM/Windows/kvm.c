@@ -1438,8 +1438,8 @@ void kvm_relay_sessionchange(void *chain, void *user)
 {
 	DWORD childSession = 0;
 	HANDLE child;
+	int unlocked = ((ULONG_PTR)user == WTS_SESSION_UNLOCK);
 	UNREFERENCED_PARAMETER(chain);
-	UNREFERENCED_PARAMETER(user);
 
 	if (g_shutdown != 0 || gRelayUser == NULL || (gProcessTSID > 0 && gProcessTSIDWasConsole == 0)) { return; }
 	if (g_slavekvm == 0)
@@ -1448,11 +1448,16 @@ void kvm_relay_sessionchange(void *chain, void *user)
 		kvm_relay_restart(1, gRelayUser[2], (char *)gRelayUser[3], (ILibKVM_WriteHandler)gRelayUser[0], gRelayUser[1]);
 	}
 	else if (gChildProcess != NULL && ProcessIdToSessionId((DWORD)g_slavekvm, &childSession) != 0 &&
-		(((gProcessTSIDWasConsole != 0 || gProcessTSID < 0) && childSession != WTSGetActiveConsoleSessionId()) ||
+		(unlocked ||
+			((gProcessTSIDWasConsole != 0 || gProcessTSID < 0) && childSession != WTSGetActiveConsoleSessionId()) ||
 			kvm_session_alive(childSession) == 0))
 	{
-		// The child sits in a session without a display. Its exit handler starts the next one, which follows the console.
-		// It is ended with exit code 0, because this is a move to another session and not a failed child.
+		if (unlocked)
+		{
+			gProcessSpawnType = gProcessTSID < 0 ? ILibProcessPipe_SpawnTypes_USER : ILibProcessPipe_SpawnTypes_SPECIFIED_USER;
+		}
+		// Replace the child after unlock or when it is no longer attached to the console session.
+		// Exit code 0 marks this as a session transition, not a failed child.
 		if ((child = OpenProcess(PROCESS_TERMINATE, FALSE, (DWORD)g_slavekvm)) != NULL)
 		{
 			TerminateProcess(child, 0);
