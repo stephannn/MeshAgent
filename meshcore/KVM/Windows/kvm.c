@@ -1403,7 +1403,11 @@ int kvm_relay_restart(int paused, void *pipeMgr, char *exePath, ILibKVM_WriteHan
 	if (paused == 0)
 		Sleep(500);
 	// A logout or a user switch leaves the picked session without a display. A session picked at the console follows the console from here on
-	if (gProcessTSID > 0 && gProcessTSIDWasConsole != 0 && kvm_session_alive((DWORD)gProcessTSID) == 0) { gProcessTSID = -1; }
+	if (gProcessTSID > 0 && gProcessTSIDWasConsole != 0 &&
+		((DWORD)gProcessTSID != WTSGetActiveConsoleSessionId() || kvm_session_alive((DWORD)gProcessTSID) == 0))
+	{
+		gProcessTSID = -1;
+	}
 	if (gProcessSpawnType == ILibProcessPipe_SpawnTypes_SPECIFIED_USER && gProcessTSID < 0)
 	{
 		gProcessSpawnType = ILibProcessPipe_SpawnTypes_USER;
@@ -1443,7 +1447,9 @@ void kvm_relay_sessionchange(void *chain, void *user)
 		// The last start failed, which happens while no session is attached to the console
 		kvm_relay_restart(1, gRelayUser[2], (char *)gRelayUser[3], (ILibKVM_WriteHandler)gRelayUser[0], gRelayUser[1]);
 	}
-	else if (gChildProcess != NULL && ProcessIdToSessionId((DWORD)g_slavekvm, &childSession) != 0 && kvm_session_alive(childSession) == 0)
+	else if (gChildProcess != NULL && ProcessIdToSessionId((DWORD)g_slavekvm, &childSession) != 0 &&
+		(((gProcessTSIDWasConsole != 0 || gProcessTSID < 0) && childSession != WTSGetActiveConsoleSessionId()) ||
+			kvm_session_alive(childSession) == 0))
 	{
 		// The child sits in a session without a display. Its exit handler starts the next one, which follows the console.
 		// It is ended with exit code 0, because this is a move to another session and not a failed child.
