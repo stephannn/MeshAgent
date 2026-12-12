@@ -1458,6 +1458,40 @@ void kvm_relay_sessionchange(void *chain, void *user)
 		}
 	}
 }
+
+// A remote connection can reconnect an existing user session after console unlock.
+void kvm_relay_remoteconnect(void *chain, void *user)
+{
+	DWORD sessionId = (DWORD)(ULONG_PTR)user;
+	HANDLE child;
+	UNREFERENCED_PARAMETER(chain);
+
+	if (g_shutdown != 0 || gRelayUser == NULL || sessionId == 0 || (gProcessTSID > 0 && gProcessTSIDWasConsole == 0)) { return; }
+	if (gProcessTSID == (int)sessionId)
+	{
+		gProcessTSIDWasConsole = 0;
+		return;
+	}
+
+	gProcessTSID = (int)sessionId;
+	gProcessTSIDWasConsole = 0;
+	gProcessSpawnType = ILibProcessPipe_SpawnTypes_SPECIFIED_USER;
+	ILibRemoteLogging_printf(ILibChainGetLogger(gILibChain), ILibRemoteLogging_Modules_Agent_KVM, ILibRemoteLogging_Flags_VerbosityLevel_1, "KVM [Master]: Moving child to RDP session %lu", sessionId);
+
+	if (gChildProcess == NULL || g_slavekvm == 0)
+	{
+		kvm_relay_restart(1, gRelayUser[2], (char *)gRelayUser[3], (ILibKVM_WriteHandler)gRelayUser[0], gRelayUser[1]);
+	}
+	else if ((child = OpenProcess(PROCESS_TERMINATE, FALSE, (DWORD)g_slavekvm)) != NULL)
+	{
+		TerminateProcess(child, 0);
+		CloseHandle(child);
+	}
+	else
+	{
+		ILibProcessPipe_Process_SoftKill(gChildProcess);
+	}
+}
 #endif
 
 // Setup the KVM session. Return 1 if ok, 0 if it could not be setup.
