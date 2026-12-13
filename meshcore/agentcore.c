@@ -963,6 +963,9 @@ void ILibDuktape_MeshAgent_RemoteDesktop_EndSink(ILibDuktape_DuplexStream *strea
 {
 
 	// Peer disconnected the data channel
+#if defined(_LINKVM) && defined(WIN32)
+	ILibCriticalLog("KVM remote desktop stream ended", __FILE__, __LINE__, 0, 0);
+#endif
 	RemoteDesktop_Ptrs *ptrs = (RemoteDesktop_Ptrs*)ptr_user;
 	if (ptrs->ctx != NULL)
 	{
