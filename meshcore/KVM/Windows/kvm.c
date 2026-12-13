@@ -1279,8 +1279,8 @@ void kvm_relay_ExitHandler(ILibProcessPipe_Process sender, int exitCode, void *u
 	void *pipeMgr = ((void **)user)[2];
 	char *exePath = (char *)((void **)user)[3];
 
+	ILibCriticalLog("KVM child exited", __FILE__, __LINE__, (int)g_slavekvm, exitCode);
 	ILibRemoteLogging_printf(ILibChainGetLogger(gILibChain), ILibRemoteLogging_Modules_Agent_KVM, ILibRemoteLogging_Flags_VerbosityLevel_1, "Agent KVM: KVM Child Process(%d) [EXITED]", g_slavekvm);
-	UNREFERENCED_PARAMETER(exitCode);
 	UNREFERENCED_PARAMETER(sender);
 
 	if (g_restartcount < 4 && g_shutdown == 0)
@@ -1367,6 +1367,31 @@ static WTS_CONNECTSTATE_CLASS kvm_session_state(DWORD id)
 	return ret;
 }
 
+static int kvm_sessions_same_user(DWORD firstId, DWORD secondId)
+{
+	LPWSTR firstUser = NULL, secondUser = NULL, firstDomain = NULL, secondDomain = NULL;
+	DWORD firstUserLen = 0, secondUserLen = 0, firstDomainLen = 0, secondDomainLen = 0;
+	int ret = 0;
+
+	if (WTSQuerySessionInformationW(WTS_CURRENT_SERVER_HANDLE, firstId, WTSUserName, &firstUser, &firstUserLen) != 0 &&
+		WTSQuerySessionInformationW(WTS_CURRENT_SERVER_HANDLE, secondId, WTSUserName, &secondUser, &secondUserLen) != 0 &&
+		WTSQuerySessionInformationW(WTS_CURRENT_SERVER_HANDLE, firstId, WTSDomainName, &firstDomain, &firstDomainLen) != 0 &&
+		WTSQuerySessionInformationW(WTS_CURRENT_SERVER_HANDLE, secondId, WTSDomainName, &secondDomain, &secondDomainLen) != 0 &&
+		firstUser != NULL && secondUser != NULL && firstDomain != NULL && secondDomain != NULL &&
+		firstUser[0] != 0 && secondUser[0] != 0 &&
+		CompareStringOrdinal(firstUser, -1, secondUser, -1, TRUE) == CSTR_EQUAL &&
+		CompareStringOrdinal(firstDomain, -1, secondDomain, -1, TRUE) == CSTR_EQUAL)
+	{
+		ret = 1;
+	}
+
+	if (firstUser != NULL) { WTSFreeMemory(firstUser); }
+	if (secondUser != NULL) { WTSFreeMemory(secondUser); }
+	if (firstDomain != NULL) { WTSFreeMemory(firstDomain); }
+	if (secondDomain != NULL) { WTSFreeMemory(secondDomain); }
+	return ret;
+}
+
 // For a session picked at the console: it has a display when a user is connected to it or when it is at the console
 static int kvm_session_alive(DWORD id)
 {
@@ -1409,8 +1434,14 @@ int kvm_relay_restart(int paused, void *pipeMgr, char *exePath, ILibKVM_WriteHan
 		gProcessSpawnType = ILibProcessPipe_SpawnTypes_USER;
 	}
 
+	ILibCriticalLog("KVM child spawn requested", __FILE__, __LINE__, gProcessTSID, gProcessSpawnType);
 	ILibRemoteLogging_printf(ILibChainGetLogger(gILibChain), ILibRemoteLogging_Modules_Agent_KVM, ILibRemoteLogging_Flags_VerbosityLevel_1, "KVM [Master]: Spawning Slave as %s", gProcessSpawnType == ILibProcessPipe_SpawnTypes_USER ? "USER" : "WIN_LOGON");
 	gChildProcess = ILibProcessPipe_Manager_SpawnProcessEx3(pipeMgr, exePath, paused == 0 ? parms0 : parms1, gProcessSpawnType, (void *)(ULONG_PTR)gProcessTSID, 0);
+	if (gChildProcess == NULL)
+	{
+		DWORD error = GetLastError();
+		ILibCriticalLog("KVM child spawn failed", __FILE__, __LINE__, (int)error, gProcessTSID);
+	}
 	gProcessSpawnType = (gProcessSpawnType == ILibProcessPipe_SpawnTypes_SPECIFIED_USER || gProcessSpawnType == ILibProcessPipe_SpawnTypes_USER) ? ILibProcessPipe_SpawnTypes_WINLOGON : (gProcessTSID < 0 ? ILibProcessPipe_SpawnTypes_USER : ILibProcessPipe_SpawnTypes_SPECIFIED_USER);
 
 	g_slavekvm = ILibProcessPipe_Process_GetPID(gChildProcess);
@@ -1440,21 +1471,27 @@ void kvm_relay_sessionchange(void *chain, void *user)
 	if (g_shutdown != 0 || gRelayUser == NULL || (gProcessTSID > 0 && gProcessTSIDWasConsole == 0)) { return; }
 	if (g_slavekvm == 0)
 	{
+		ILibCriticalLog("KVM session change found no child", __FILE__, __LINE__, gProcessTSID, (int)WTSGetActiveConsoleSessionId());
 		// The last start failed, which happens while no session is attached to the console
 		kvm_relay_restart(1, gRelayUser[2], (char *)gRelayUser[3], (ILibKVM_WriteHandler)gRelayUser[0], gRelayUser[1]);
 	}
-	else if (gChildProcess != NULL && ProcessIdToSessionId((DWORD)g_slavekvm, &childSession) != 0 && kvm_session_alive(childSession) == 0)
+	else if (gChildProcess != NULL && ProcessIdToSessionId((DWORD)g_slavekvm, &childSession) != 0)
 	{
-		// The child sits in a session without a display. Its exit handler starts the next one, which follows the console.
-		// It is ended with exit code 0, because this is a move to another session and not a failed child.
-		if ((child = OpenProcess(PROCESS_TERMINATE, FALSE, (DWORD)g_slavekvm)) != NULL)
+		WTS_CONNECTSTATE_CLASS state = kvm_session_state(childSession);
+		ILibCriticalLog("KVM session change checked child", __FILE__, __LINE__, (int)childSession, (int)state);
+		if (kvm_session_alive(childSession) == 0)
 		{
-			TerminateProcess(child, 0);
-			CloseHandle(child);
-		}
-		else
-		{
-			ILibProcessPipe_Process_SoftKill(gChildProcess);
+			// The child sits in a session without a display. Its exit handler starts the next one, which follows the console.
+			// It is ended with exit code 0, because this is a move to another session and not a failed child.
+			if ((child = OpenProcess(PROCESS_TERMINATE, FALSE, (DWORD)g_slavekvm)) != NULL)
+			{
+				TerminateProcess(child, 0);
+				CloseHandle(child);
+			}
+			else
+			{
+				ILibProcessPipe_Process_SoftKill(gChildProcess);
+			}
 		}
 	}
 }
@@ -1463,10 +1500,18 @@ void kvm_relay_sessionchange(void *chain, void *user)
 void kvm_relay_remoteconnect(void *chain, void *user)
 {
 	DWORD sessionId = (DWORD)(ULONG_PTR)user;
+	DWORD currentSession;
 	HANDLE child;
 	UNREFERENCED_PARAMETER(chain);
 
 	if (g_shutdown != 0 || gRelayUser == NULL || sessionId == 0 || (gProcessTSID > 0 && gProcessTSIDWasConsole == 0)) { return; }
+	ILibCriticalLog("KVM remote connect received", __FILE__, __LINE__, (int)sessionId, gProcessTSID);
+	currentSession = gProcessTSID > 0 ? (DWORD)gProcessTSID : WTSGetActiveConsoleSessionId();
+	if (currentSession == 0xFFFFFFFF || !kvm_sessions_same_user(currentSession, sessionId))
+	{
+		ILibCriticalLog("KVM remote connect ignored for another user", __FILE__, __LINE__, (int)currentSession, (int)sessionId);
+		return;
+	}
 	if (gProcessTSID == (int)sessionId)
 	{
 		gProcessTSIDWasConsole = 0;
