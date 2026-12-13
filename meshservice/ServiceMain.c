@@ -79,7 +79,6 @@ extern int g_ServiceConnectFlags;
 #if defined(_LINKVM)
 extern DWORD WINAPI kvm_server_mainloop(LPVOID Param);
 extern void kvm_relay_sessionchange(void *chain, void *user);
-extern void kvm_relay_consoleconnect(void *chain, void *user);
 extern void kvm_relay_remoteconnect(void *chain, void *user);
 #endif
 
@@ -245,7 +244,7 @@ DWORD WINAPI ServiceControlHandler(DWORD controlCode, DWORD eventType, void *eve
 			if (gILibChain != NULL && eventData != NULL)
 			{
 				WTSSESSION_NOTIFICATION *notification = (WTSSESSION_NOTIFICATION *)eventData;
-				ILibChain_RunOnMicrostackThreadEx(gILibChain, kvm_relay_consoleconnect, (void *)(ULONG_PTR)notification->dwSessionId);
+				ILibChain_RunOnMicrostackThreadEx(gILibChain, kvm_relay_sessionchange, (void *)(ULONG_PTR)notification->dwSessionId);
 			}
 #endif
 			break;
