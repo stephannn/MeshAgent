@@ -1466,7 +1466,35 @@ void kvm_relay_sessionchange(void *chain, void *user)
 	DWORD childSession = 0;
 	HANDLE child;
 	UNREFERENCED_PARAMETER(chain);
-	UNREFERENCED_PARAMETER(user);
+
+	if (user != NULL)
+	{
+		DWORD sessionId = (DWORD)(ULONG_PTR)user;
+		if (g_shutdown != 0 || gRelayUser == NULL || sessionId == 0 || (gProcessTSID > 0 && gProcessTSIDWasConsole == 0)) { return; }
+
+		gProcessTSID = (int)sessionId;
+		gProcessTSIDWasConsole = 1;
+		gProcessSpawnType = ILibProcessPipe_SpawnTypes_SPECIFIED_USER;
+		ILibCriticalLog("KVM moving to console session", __FILE__, __LINE__, (int)sessionId, (int)WTSGetActiveConsoleSessionId());
+
+		if (gChildProcess == NULL || g_slavekvm == 0)
+		{
+			kvm_relay_restart(1, gRelayUser[2], (char *)gRelayUser[3], (ILibKVM_WriteHandler)gRelayUser[0], gRelayUser[1]);
+		}
+		else if (ProcessIdToSessionId((DWORD)g_slavekvm, &childSession) == 0 || childSession != sessionId)
+		{
+			if ((child = OpenProcess(PROCESS_TERMINATE, FALSE, (DWORD)g_slavekvm)) != NULL)
+			{
+				TerminateProcess(child, 0);
+				CloseHandle(child);
+			}
+			else
+			{
+				ILibProcessPipe_Process_SoftKill(gChildProcess);
+			}
+		}
+		return;
+	}
 
 	if (g_shutdown != 0 || gRelayUser == NULL || (gProcessTSID > 0 && gProcessTSIDWasConsole == 0)) { return; }
 	if (g_slavekvm == 0)
