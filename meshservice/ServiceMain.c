@@ -79,6 +79,7 @@ extern int g_ServiceConnectFlags;
 #if defined(_LINKVM)
 extern DWORD WINAPI kvm_server_mainloop(LPVOID Param);
 extern void kvm_relay_sessionchange(void *chain, void *user);
+extern void kvm_relay_consoleconnect(void *chain, void *user);
 extern void kvm_relay_remoteconnect(void *chain, void *user);
 #endif
 
@@ -241,8 +242,11 @@ DWORD WINAPI ServiceControlHandler(DWORD controlCode, DWORD eventType, void *eve
 		case WTS_CONSOLE_CONNECT:		// The session identified by lParam was connected to the console terminal or RemoteFX session.
 #if defined(_LINKVM)
 			ILibCriticalLog("KVM console-connect event", __FILE__, __LINE__, eventType, eventData != NULL ? (int)((WTSSESSION_NOTIFICATION *)eventData)->dwSessionId : -1);
-			// The KVM may have to move its child to the new console session, which it does on the chain thread
-			if (gILibChain != NULL) { ILibChain_RunOnMicrostackThreadEx(gILibChain, kvm_relay_sessionchange, NULL); }
+			if (gILibChain != NULL && eventData != NULL)
+			{
+				WTSSESSION_NOTIFICATION *notification = (WTSSESSION_NOTIFICATION *)eventData;
+				ILibChain_RunOnMicrostackThreadEx(gILibChain, kvm_relay_consoleconnect, (void *)(ULONG_PTR)notification->dwSessionId);
+			}
 #endif
 			break;
 		case WTS_CONSOLE_DISCONNECT:	// The session identified by lParam was disconnected from the console terminal or RemoteFX session.
