@@ -240,6 +240,7 @@ DWORD WINAPI ServiceControlHandler(DWORD controlCode, DWORD eventType, void *eve
 		{
 		case WTS_CONSOLE_CONNECT:		// The session identified by lParam was connected to the console terminal or RemoteFX session.
 #if defined(_LINKVM)
+			ILibCriticalLog("KVM console-connect event", __FILE__, __LINE__, eventType, eventData != NULL ? (int)((WTSSESSION_NOTIFICATION *)eventData)->dwSessionId : -1);
 			// The KVM may have to move its child to the new console session, which it does on the chain thread
 			if (gILibChain != NULL) { ILibChain_RunOnMicrostackThreadEx(gILibChain, kvm_relay_sessionchange, NULL); }
 #endif
@@ -248,6 +249,7 @@ DWORD WINAPI ServiceControlHandler(DWORD controlCode, DWORD eventType, void *eve
 			break;
 		case WTS_REMOTE_CONNECT:		// The session identified by lParam was connected to the remote terminal.
 #if defined(_LINKVM)
+			ILibCriticalLog("KVM remote-connect event", __FILE__, __LINE__, eventType, eventData != NULL ? (int)((WTSSESSION_NOTIFICATION *)eventData)->dwSessionId : -1);
 			if (gILibChain != NULL && eventData != NULL)
 			{
 				WTSSESSION_NOTIFICATION *notification = (WTSSESSION_NOTIFICATION *)eventData;
@@ -267,6 +269,9 @@ DWORD WINAPI ServiceControlHandler(DWORD controlCode, DWORD eventType, void *eve
 		case WTS_SESSION_LOCK:			// The session identified by lParam has been locked.
 			break;
 		case WTS_SESSION_UNLOCK:		// The session identified by lParam has been unlocked.
+#if defined(_LINKVM)
+			ILibCriticalLog("KVM session-unlock event", __FILE__, __LINE__, eventType, eventData != NULL ? (int)((WTSSESSION_NOTIFICATION *)eventData)->dwSessionId : -1);
+#endif
 			break;
 		case WTS_SESSION_REMOTE_CONTROL:// The session identified by lParam has changed its remote controlled status.To determine the status, call GetSystemMetrics and check the SM_REMOTECONTROL metric.
 			break;
