@@ -1485,11 +1485,13 @@ void kvm_relay_sessionchange(void *chain, void *user)
 		{
 			if ((child = OpenProcess(PROCESS_TERMINATE, FALSE, (DWORD)g_slavekvm)) != NULL)
 			{
+				ILibCriticalLog("KVM terminating old child for console session", __FILE__, __LINE__, (int)g_slavekvm, (int)sessionId);
 				TerminateProcess(child, 0);
 				CloseHandle(child);
 			}
 			else
 			{
+				ILibCriticalLog("KVM console-connect soft kill fallback", __FILE__, __LINE__, (int)g_slavekvm, (int)sessionId);
 				ILibProcessPipe_Process_SoftKill(gChildProcess);
 			}
 		}
@@ -1513,11 +1515,13 @@ void kvm_relay_sessionchange(void *chain, void *user)
 			// It is ended with exit code 0, because this is a move to another session and not a failed child.
 			if ((child = OpenProcess(PROCESS_TERMINATE, FALSE, (DWORD)g_slavekvm)) != NULL)
 			{
+				ILibCriticalLog("KVM terminating child from inactive session", __FILE__, __LINE__, (int)g_slavekvm, (int)childSession);
 				TerminateProcess(child, 0);
 				CloseHandle(child);
 			}
 			else
 			{
+				ILibCriticalLog("KVM session-change soft kill fallback", __FILE__, __LINE__, (int)g_slavekvm, (int)childSession);
 				ILibProcessPipe_Process_SoftKill(gChildProcess);
 			}
 		}
@@ -1557,11 +1561,13 @@ void kvm_relay_remoteconnect(void *chain, void *user)
 	}
 	else if ((child = OpenProcess(PROCESS_TERMINATE, FALSE, (DWORD)g_slavekvm)) != NULL)
 	{
+		ILibCriticalLog("KVM terminating old child for remote session", __FILE__, __LINE__, (int)g_slavekvm, (int)sessionId);
 		TerminateProcess(child, 0);
 		CloseHandle(child);
 	}
 	else
 	{
+		ILibCriticalLog("KVM remote-connect soft kill fallback", __FILE__, __LINE__, (int)g_slavekvm, (int)sessionId);
 		ILibProcessPipe_Process_SoftKill(gChildProcess);
 	}
 }
@@ -1626,6 +1632,7 @@ void kvm_relay_reset(ILibKVM_WriteHandler writeHandler, void *reserved)
 void kvm_cleanup()
 {
 	// ILIBMESSAGE("KVMBREAK-CLEAN\r\n");
+	ILibCriticalLog("KVM relay cleanup", __FILE__, __LINE__, (int)g_slavekvm, g_shutdown);
 	KVMDEBUG("kvm_cleanup", 0);
 	g_shutdown = 1;
 	gRelayUser = NULL;
