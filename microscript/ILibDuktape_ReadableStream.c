@@ -29,6 +29,23 @@ limitations under the License.
 
 int ILibDuktape_readableStream_resume_flush(ILibDuktape_readableStream *rs);
 
+static int ILibDuktape_readableStream_IsKVMTrace(duk_context *ctx, void *stream)
+{
+	duk_idx_t top = duk_get_top(ctx);
+	int retVal = 0;
+	if (stream != NULL)
+	{
+		duk_push_heapptr(ctx, stream);
+		if (duk_is_object(ctx, -1))
+		{
+			duk_get_prop_string(ctx, -1, "kvmTrace");
+			retVal = duk_to_boolean(ctx, -1);
+		}
+	}
+	duk_set_top(ctx, top);
+	return(retVal);
+}
+
 #ifdef __DOXY__
 /*! 
 \implements EventEmitter
@@ -489,6 +506,10 @@ int ILibDuktape_readableStream_WriteEnd(ILibDuktape_readableStream *stream)
 			next = stream->nextWriteable;
 			while (next != NULL)
 			{
+				if (ILibDuktape_readableStream_IsKVMTrace(stream->ctx, next->writableStream) != 0)
+				{
+					ILibCriticalLog("KVM pipe propagated readable end (sourceNoPropagateEnd, nativeDestination)", __FILE__, __LINE__, stream->noPropagateEnd, next->nativeWritable != NULL);
+				}
 				duk_push_heapptr(stream->ctx, next->writableStream);												// [stream]
 				duk_get_prop_string(stream->ctx, -1, "end");														// [stream][func]
 				duk_swap_top(stream->ctx, -2);																		// [func][this]
@@ -707,6 +728,10 @@ duk_ret_t ILibDuktape_readableStream_pipe(duk_context *ctx)
 	{
 		rstream->bypassValue = Duktape_GetIntPropertyValue(ctx, 1, "dataTypeSkip", 0);
 		rstream->noPropagateEnd = Duktape_GetBooleanProperty(ctx, 1, "end", 1) == 0 ? 1 : 0;
+	}
+	if (ILibDuktape_readableStream_IsKVMTrace(ctx, w->writableStream) != 0)
+	{
+		ILibCriticalLog("KVM pipe configured (noPropagateEnd)", __FILE__, __LINE__, rstream->noPropagateEnd, rstream->bypassValue);
 	}
 	ILibSpinLock_UnLock(&(rstream->pipeLock));
 
