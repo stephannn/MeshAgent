@@ -4646,7 +4646,7 @@ void ILibDuktape_httpStream_webSocket_DecodedEndSink(ILibDuktape_DuplexStream *s
 	ILibDuktape_WebSocket_State *state = (ILibDuktape_WebSocket_State*)user;
 	if (ILibDuktape_httpStream_webSocket_IsKVMTrace(state))
 	{
-		ILibCriticalLog("KVM WebSocket local stream ended", __FILE__, __LINE__, state->closed, state->WebSocketCloseFrameSent);
+		ILibCriticalLog("KVM WebSocket local stream ended (peerCloseReceived, pipeSourceAttached)", __FILE__, __LINE__, state->closed, stream->writableStream->pipedReadable != NULL);
 	}
 	ILibDuktape_httpStream_webSocket_WriteWebSocketPacket(state, WEBSOCKET_OPCODE_CLOSE, NULL, 0, ILibWebClient_WebSocket_FragmentFlag_Complete);
 }
