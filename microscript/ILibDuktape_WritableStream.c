@@ -236,11 +236,21 @@ duk_ret_t ILibDuktape_WritableStream_End(duk_context *ctx)
 	char *buffer;
 	int i;
 	duk_idx_t top = duk_get_top(ctx);
+	int callerLine = 0;
 	duk_push_heapptr(ctx, stream->obj);
 	duk_get_prop_string(ctx, -1, "kvmTrace");
 	if (duk_to_boolean(ctx, -1) != 0)
 	{
 		ILibCriticalLog("KVM WebSocket writable end invoked (argumentCount, pipeSourceAttached)", __FILE__, __LINE__, nargs, stream->pipedReadable != NULL);
+		duk_set_top(ctx, top);
+		duk_inspect_callstack_entry(ctx, -2);
+		if (duk_is_object(ctx, -1))
+		{
+			duk_get_prop_string(ctx, -1, "lineNumber");
+			callerLine = duk_get_int(ctx, -1);
+		}
+		duk_set_top(ctx, top);
+		ILibCriticalLog("KVM WebSocket writable end caller (lineNumber, argumentCount)", __FILE__, __LINE__, callerLine, nargs);
 	}
 	duk_set_top(ctx, top);
 
