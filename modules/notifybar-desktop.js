@@ -41,6 +41,7 @@ const SW_HIDE = 0;
 
 const WM_COMMAND = 0x0111;
 const WM_CTLCOLORSTATIC = 0x0138;
+const USER_CLOSE_EXIT_CODE = 86;
 const WM_MOUSEMOVE = 0x0200;
 const WM_SETFONT = 0x0030;
 const WM_LBUTTONDOWN = 0x0201;
@@ -216,7 +217,7 @@ function windows_notifybar_system(title, tsid, options)
     var ret = {};
     if (!options) { options = {}; }
 
-    var script = Buffer.from("require('notifybar-desktop').DefaultPinned=" + require('notifybar-desktop').DefaultPinned + ";require('notifybar-desktop').MaxWidth=" + require('notifybar-desktop').MaxWidth + ";require('notifybar-desktop')('" + title + "', " + JSON.stringify(options) + ").on('close', function(){process._exit();});require('DescriptorEvents').addDescriptor(require('util-descriptors').getProcessHandle(" + process.pid + ")).on('signaled', function(){process._exit();});").toString('base64');
+    var script = Buffer.from("require('notifybar-desktop').DefaultPinned=" + require('notifybar-desktop').DefaultPinned + ";require('notifybar-desktop').MaxWidth=" + require('notifybar-desktop').MaxWidth + ";require('notifybar-desktop')('" + title + "', " + JSON.stringify(options) + ").on('close', function(userInitiated){process._exit(userInitiated ? " + USER_CLOSE_EXIT_CODE + " : 0);});require('DescriptorEvents').addDescriptor(require('util-descriptors').getProcessHandle(" + process.pid + ")).on('signaled', function(){process._exit();});").toString('base64');
 
     require('events').EventEmitter.call(ret, true)
         .createEvent('close')
@@ -227,7 +228,7 @@ function windows_notifybar_system(title, tsid, options)
     ret.child.parent = ret;
     ret.child.stdout.on('data', function (c) { });
     ret.child.stderr.on('data', function (c) { });
-    ret.child.on('exit', function (code) { this.parent.emit('close', code); });
+    ret.child.on('exit', function (code) { this.parent.emit('close', code === USER_CLOSE_EXIT_CODE); });
 
     return (ret);
 }
@@ -243,7 +244,7 @@ function windows_notifybar_local(title, bar_options)
     if (typeof (bar_options.background) == 'string') { bar_options.background = string_RGB(bar_options.background); }
 
     MessagePump = require('win-message-pump');
-    ret = { _ObjectID: 'notifybar-desktop.Windows', title: title, _pumps: [], _promise: require('monitor-info').getInfo() };
+    ret = { _ObjectID: 'notifybar-desktop.Windows', title: title, _pumps: [], _promise: require('monitor-info').getInfo(), _userInitiatedClose: false };
 
     ret._promise.notifybar = ret;
     require('events').EventEmitter.call(ret, true)
@@ -388,7 +389,8 @@ function windows_notifybar_local(title, bar_options)
                     this.notifybar._pumps[i].removeAllListeners('exit');
                     this.notifybar._pumps[i].close();
                 }
-                this.notifybar.emit('close');
+                this.notifybar.emit('close', this.notifybar._userInitiatedClose);
+                this.notifybar._userInitiatedClose = false;
                 this.notifybar._pumps = [];
             });
             this.notifybar._pumps.peek()._idleTimeout = function ()
@@ -406,6 +408,7 @@ function windows_notifybar_local(title, bar_options)
                         switch (msg.wparam)
                         {
                             case 0xFFF0:
+                                this.notifybar._userInitiatedClose = true;
                                 this.close();
                                 break;
                             case 0xFFA0:
