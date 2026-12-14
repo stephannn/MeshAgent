@@ -181,6 +181,17 @@ typedef struct ILibDuktape_WebSocket_State
 	ILibDuktape_DuplexStream *decodedStream;
 }ILibDuktape_WebSocket_State;
 
+static int ILibDuktape_httpStream_webSocket_IsKVMTrace(ILibDuktape_WebSocket_State *state)
+{
+	if (state == NULL || state->ctx == NULL || state->decodedStream == NULL || state->decodedStream->ParentObject == NULL || duk_ctx_shutting_down(state->ctx)) { return 0; }
+	duk_idx_t top = duk_get_top(state->ctx);
+	duk_push_heapptr(state->ctx, state->decodedStream->ParentObject);
+	duk_get_prop_string(state->ctx, -1, "kvmTrace");
+	int ret = duk_to_boolean(state->ctx, -1);
+	duk_set_top(state->ctx, top);
+	return ret;
+}
+
 typedef struct ILibDuktape_Http_Server
 {
 	duk_context *ctx;
@@ -4469,6 +4480,11 @@ ILibTransport_DoneState ILibDuktape_httpStream_webSocket_EncodedWriteSink(ILibDu
 		switch (OPCODE)
 		{
 		case WEBSOCKET_OPCODE_CLOSE:
+			if (ILibDuktape_httpStream_webSocket_IsKVMTrace(state))
+			{
+				int closeCode = plen >= 2 ? ntohs(ILibUnaligned_Read16(buffer + i)) : 1005;
+				ILibCriticalLog("KVM WebSocket close frame received", __FILE__, __LINE__, closeCode, plen);
+			}
 			state->closed = 1;
 			ILibDuktape_DuplexStream_WriteEnd(state->decodedStream);
 			if (ILibMemory_CanaryOK(state) && ILibIsRunningOnChainThread(state->chain) != 0 && state->encodedStream->writableStream->pipedReadable != NULL)
@@ -4521,6 +4537,10 @@ void ILibDuktape_httpStream_webSocket_EncodedEndSink(ILibDuktape_DuplexStream *s
 {
 	ILibDuktape_WebSocket_State *state = (ILibDuktape_WebSocket_State*)user;
 	if (!ILibMemory_CanaryOK(state) || duk_ctx_shutting_down(state->ctx)) { return; }
+	if (ILibDuktape_httpStream_webSocket_IsKVMTrace(state))
+	{
+		ILibCriticalLog("KVM WebSocket transport ended", __FILE__, __LINE__, state->closed, state->WebSocketCloseFrameSent);
+	}
 
 	duk_push_heapptr(state->ctx, state->ObjectPtr);					// [websocket]
 	duk_get_prop_string(state->ctx, -1, "decoded");					// [websocket][decoded]
@@ -4624,6 +4644,10 @@ ILibTransport_DoneState ILibDuktape_httpStream_webSocket_DecodedWriteSink(ILibDu
 void ILibDuktape_httpStream_webSocket_DecodedEndSink(ILibDuktape_DuplexStream *stream, void *user)
 {
 	ILibDuktape_WebSocket_State *state = (ILibDuktape_WebSocket_State*)user;
+	if (ILibDuktape_httpStream_webSocket_IsKVMTrace(state))
+	{
+		ILibCriticalLog("KVM WebSocket local stream ended", __FILE__, __LINE__, state->closed, state->WebSocketCloseFrameSent);
+	}
 	ILibDuktape_httpStream_webSocket_WriteWebSocketPacket(state, WEBSOCKET_OPCODE_CLOSE, NULL, 0, ILibWebClient_WebSocket_FragmentFlag_Complete);
 }
 void ILibDuktape_httpStream_webSocket_DecodedPauseSink_Chain(void *chain, void *user)
