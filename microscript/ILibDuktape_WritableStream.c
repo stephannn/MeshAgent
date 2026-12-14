@@ -19,6 +19,7 @@ limitations under the License.
 #include "ILibDuktape_WritableStream.h"
 #include "ILibDuktape_EventEmitter.h"
 #include "ILibDuktape_Polyfills.h"
+#include "microstack/ILibParsers.h"
 
 #ifdef __DOXY__
 /*!
@@ -234,6 +235,14 @@ duk_ret_t ILibDuktape_WritableStream_End(duk_context *ctx)
 	duk_size_t bufferLen;
 	char *buffer;
 	int i;
+	duk_idx_t top = duk_get_top(ctx);
+	duk_push_heapptr(ctx, stream->obj);
+	duk_get_prop_string(ctx, -1, "kvmTrace");
+	if (duk_to_boolean(ctx, -1) != 0)
+	{
+		ILibCriticalLog("KVM WebSocket writable end invoked (argumentCount, pipeSourceAttached)", __FILE__, __LINE__, nargs, stream->pipedReadable != NULL);
+	}
+	duk_set_top(ctx, top);
 
 	if (nargs > 0)
 	{
